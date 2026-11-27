@@ -179,7 +179,8 @@ for row in trainingDf.itertuples():
     year = row.Year
     result = row.RaceResult
     rain = row.Rain
-
+    
+    normalizedYear = (year - 2018)/(2026 - 2018)
     qualiPace = round(float(row.QualifyingPace), 2)
     airTemps = round(float(row.AirTemps), 2)
     trackTemps = round(float(row.TrackTemps), 2)
@@ -217,7 +218,7 @@ for row in trainingDf.itertuples():
     print(qualiPos)
     print(encodedTeam)
     print(encodedRace)
-    print(year)
+    print(normalizedYear)
     print(normalized_qualiPace)
     print(result)
     print(rain)

@@ -4,7 +4,7 @@ import pandas as pd
 from time import sleep
 from sklearn.preprocessing import OneHotEncoder
 
-OLDEST_YEAR = 2018
+OLDEST_YEAR = 2022 # NOTE: Got the data from 2018 to 2021 
 LATEST_YEAR = 2027
 
 Drivers = []
@@ -195,8 +195,8 @@ def addData():
     }
 
     training_df = pd.DataFrame(trainingData)
-    # training_df.to_csv('training.csv', index=False, mode='a')
-    training_df.to_csv('training.csv', index=False)
+    training_df.to_csv('training.csv', index=False, mode='a')
+    # training_df.to_csv('training.csv', index=False)
     print(training_df)
 
     Drivers = []
@@ -217,7 +217,7 @@ for year in range(OLDEST_YEAR, LATEST_YEAR):
     # Exclude pre-season testing events
     schedule = schedule[
         ~schedule["EventName"].str.contains(
-            "testing", case=False, na=False
+            "pre", case=False, na=False
         )
     ]
 
@@ -225,33 +225,70 @@ for year in range(OLDEST_YEAR, LATEST_YEAR):
     if year == 2026:
         schedule = schedule[:19] # Shortens the list so its only uptil brazil
     
-    normalizedYear = (year - 2016)/(2026 - 2016)
+    
 
     for gp in schedule:
-        print(f"Now processing {gp} {year}")
 
-        qualiSession = fastf1.get_session(year, gp, 'Q')
-        qualiSession.load(weather=True)
+        try:
+            print(f"Now processing {gp} {year}")
+            
+            qualiSession = fastf1.get_session(year, gp, 'Q')
+            qualiSession.load(weather=True)
 
-        # GET WEATHER DATA
-        track = qualiSession.weather_data['TrackTemp'].to_numpy()
-        avgTrackTemp = np.average(track)
+            # GET WEATHER DATA
+            try:
+                track = qualiSession.weather_data['TrackTemp'].to_numpy()
+                avgTrackTemp = np.average(track)
 
-        air = qualiSession.weather_data['AirTemp'].to_numpy()
-        avgAirTemp = np.average(air)
+                air = qualiSession.weather_data['AirTemp'].to_numpy()
+                avgAirTemp = np.average(air)
 
-        rainFall = qualiSession.weather_data['Rainfall'].to_numpy()[0]
-        if rainFall == True:
-            rainFall = 1
-        else:
-            rainFall = 0
+                rainFall = int(qualiSession.weather_data['Rainfall'].any())
 
-        grid = qualiSession.results["Abbreviation"].to_numpy()
+            except:
+                print("No weather data available")
+                avgTrackTemp = np.nan
+                avgAirTemp = np.nan
+                rainFall = np.nan
 
-        RaceSession = fastf1.get_session(year, gp, 'R')
-        RaceSession.load()
-        resultGrid = RaceSession.results['Abbreviation'].to_numpy()
-        num_drivers = len(qualiSession.drivers)
+            grid = qualiSession.results["Abbreviation"].to_numpy()
+
+            RaceSession = fastf1.get_session(year, gp, 'R')
+            RaceSession.load()
+            resultGrid = RaceSession.results['Abbreviation'].to_numpy()
+            num_drivers = len(qualiSession.drivers)
+        
+        except fastf1.exceptions.RateLimitExceededError:
+            print("Rate Limit Exceeded. The program will sleep for an hour until APIs can be called again.")
+            sleep(3800)
+
+            print(f"Now processing {gp} {year}")
+            
+            qualiSession = fastf1.get_session(year, gp, 'Q')
+            qualiSession.load(weather=True)
+
+            # GET WEATHER DATA
+            try:
+                track = qualiSession.weather_data['TrackTemp'].to_numpy()
+                avgTrackTemp = np.average(track)
+
+                air = qualiSession.weather_data['AirTemp'].to_numpy()
+                avgAirTemp = np.average(air)
+
+                rainFall = int(qualiSession.weather_data['Rainfall'].any())
+
+            except:
+                print("No weather data available")
+                avgTrackTemp = np.nan
+                avgAirTemp = np.nan
+                rainFall = np.nan
+
+            grid = qualiSession.results["Abbreviation"].to_numpy()
+
+            RaceSession = fastf1.get_session(year, gp, 'R')
+            RaceSession.load()
+            resultGrid = RaceSession.results['Abbreviation'].to_numpy()
+            num_drivers = len(qualiSession.drivers)
 
         for i in range(len(grid)):
             try:
@@ -277,7 +314,7 @@ for year in range(OLDEST_YEAR, LATEST_YEAR):
                     result = abs((result - num_drivers)/(1 - num_drivers))
 
                 # FORMAT DATA
-                Drivers.append(encode(driver, 'D'))
+                Drivers.append(driver)
                 Quali_Positions.append(abs(((i + 1) - num_drivers)/(1 - num_drivers)))
                 TeamList.append(encode(Teams[i], 'T'))
                 Races.append(encode(gp, 'R'))
@@ -285,7 +322,7 @@ for year in range(OLDEST_YEAR, LATEST_YEAR):
                 TrackTemps.append(avgTrackTemp)
                 RainData.append(rainFall)
                 Quali_Pace_Data.append(avg_pace)
-                Years.append(normalizedYear)
+                Years.append(year)
                 Results.append(result)
 
                 print("Data formatted successfully")
