@@ -322,8 +322,7 @@ history = model.fit(
     X_train,
     y_train,
     epochs=100,
-    batch_size=32,
-    validation_data=(X_test, y_test)
+    batch_size=32
 )
 
 
@@ -350,4 +349,5 @@ history = model.fit(
 # # 7. Save model
 # # -------------------------------
 
-# model.save("model.keras")
+model.save("training_model")
+print("Model saved to training_model")
