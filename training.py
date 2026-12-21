@@ -1,5 +1,5 @@
 import tensorflow as tf
-from tensorflow import keras
+import keras
 from keras import layers
 import numpy as np
 import pandas as pd
@@ -72,10 +72,11 @@ RACES = [
     ["Japanese Grand Prix"],
     ["Australian Grand Prix"],
     ["Spanish Grand Prix"],
-    ["Barcelona-Catalunya Grand Prix"]
+    ["Barcelona Grand Prix"]
 ]
 
 DRIVERS = [
+    ["AIT"],  # Jack Aitken
     ["ALO"],  # Fernando Alonso
     ["ALB"],  # Alexander Albon
     ["ANT"],  # Kimi Antonelli
@@ -96,6 +97,7 @@ DRIVERS = [
     ["HAR"],  # Brendon Hartley
     ["HAM"],  # Lewis Hamilton
     ["HAY"],  # Rio Haryanto
+    ["HIR"],
     ["HUL"],  # Nico Hülkenberg
     ["KUB"],  # Robert Kubica
     ["KVY"],  # Daniil Kvyat
@@ -105,6 +107,7 @@ DRIVERS = [
     ["LIN"],  # Arvid Lindblad
     ["MAG"],  # Kevin Magnussen
     ["MAS"],  # Felipe Massa
+    ["MAZ"],  # Nikita Mazepin
     ["MSC"],  # Mick Schumacher
     ["NAS"],  # Felipe Nasr
     ["NOR"],  # Lando Norris
@@ -134,6 +137,9 @@ encoded_teams = encoder.fit_transform(TEAMS)
 encoded_drivers = encoder.fit_transform(DRIVERS)
 encoded_races = encoder.fit_transform(RACES)
 
+# Other names the same team appears under
+TEAM_ALIASES = {"Alfa Romeo": "Alfa Romeo Racing"}
+
 def encode(val, type):
     global DRIVERS, RACES, TEAMS, encoded_drivers, encoded_races, encoded_teams
 
@@ -150,6 +156,7 @@ def encode(val, type):
                 return encoded_races[index]
             index += 1
     elif type == 'T':
+        val = TEAM_ALIASES.get(val, val)
         index = 0
         while index <= len(TEAMS) - 1:
             if TEAMS[index][0] == val:
@@ -158,6 +165,18 @@ def encode(val, type):
     
     return -1
 
+# The CSV stores one-hot vectors as text, e.g. "[0. 1. 0.]"
+def parse_vector(text, length):
+    vector = np.array(text.strip('[]').split(), dtype=float)
+    if len(vector) != length:
+        raise ValueError(f"Expected a vector of length {length}, got: {text}")
+    return vector
+
+def flatten(arr1, arr2):
+    for n in arr2:
+        arr1.append(n)
+
+    return arr1
 
 # -------------------------------
 # 1. Prepare training data
@@ -167,101 +186,145 @@ def encode(val, type):
 
 trainingDf = pd.read_csv('training.csv')
 
-lastRace = None
-normalized_airTemp = None
-normalized_trackTemp = None
+# air_min, air_max = trainingDf["AirTemps"].min(), trainingDf["AirTemps"].max()
+# track_min, track_max = trainingDf["TrackTemps"].min(), trainingDf["TrackTemps"].max()
+
+air_min, air_max = 0, 45
+track_min, track_max = 0, 70
+
+# Every row and its race result, used to train the network
+X_rows = []
+y_rows = []
 
 for row in trainingDf.itertuples():
+    # -1 means the driver was not found in the race results
+    if row.RaceResult == -1:
+        continue
+
     encodedDriver = encode(row.Driver, 'D')
+    if isinstance(encodedDriver, int):
+        raise ValueError(f"Unknown driver code: {row.Driver}")
     qualiPos = row.QualifyingPosition
-    encodedTeam = row.Team
-    encodedRace = row.Race
-    year = row.Year
+    encodedTeam = parse_vector(row.Team, encoded_teams.shape[1])
+    encodedRace = parse_vector(row.Race, encoded_races.shape[1])
+    year = int(row.Year)
     result = row.RaceResult
     rain = row.Rain
     
     normalizedYear = (year - 2018)/(2026 - 2018)
     qualiPace = round(float(row.QualifyingPace), 2)
-    airTemps = round(float(row.AirTemps), 2)
-    trackTemps = round(float(row.TrackTemps), 2)
 
-    if lastRace != encodedRace:
-        filtered_df = trainingDf[
-            (trainingDf["Driver"] == row.Driver) &
-            (trainingDf["Race"] == encodedRace)
-        ]
-        
-        max_value = round(float(filtered_df["AirTemps"].max()), 2)
-        min_value = round(float(filtered_df["AirTemps"].min()), 2)
-        normalized_airTemp = (airTemps - min_value)/(max_value - min_value)
+    # Temperatures are scaled against the whole dataset
+    normalized_airTemp = (row.AirTemps - air_min) / (air_max - air_min)
+    normalized_trackTemp = (row.TrackTemps - track_min) / (track_max - track_min)
 
-        max_value = round(float(filtered_df["TrackTemps"].max()), 2)
-        min_value = round(float(filtered_df["TrackTemps"].min()), 2)
-        normalized_trackTemp = (trackTemps - min_value)/(max_value - min_value)
+    # Quali pace is scaled against the rest of the grid for that race
+    filtered_df = trainingDf[
+        (trainingDf["Race"] == row.Race) &
+        (trainingDf["Year"] == row.Year)
+    ]
 
-        max_value = round(float(filtered_df["QualifyingPace"].max()), 2)
-        min_value = round(float(filtered_df["QualifyingPace"].min()), 2)
-        normalized_qualiPace = (qualiPace - min_value)/(max_value - min_value)
-
-        lastRace = encodedRace
+    max_value = round(float(filtered_df["QualifyingPace"].max()), 2)
+    min_value = round(float(filtered_df["QualifyingPace"].min()), 2)
+    # No qualifying pace recorded: treat as the slowest on the grid
+    if np.isnan(qualiPace):
+        normalized_qualiPace = 1.0
+    elif max_value == min_value:
+        normalized_qualiPace = 0.0
     else:
-        filtered_df = trainingDf[
-            (trainingDf["Driver"] == row.Driver) &
-            (trainingDf["Race"] == encodedRace)
-        ]
+        normalized_qualiPace = (qualiPace - min_value) / (max_value - min_value)
 
-        max_value = round(float(filtered_df["QualifyingPace"].max()), 2)
-        min_value = round(float(filtered_df["QualifyingPace"].min()), 2)
-        normalized_qualiPace = (qualiPace - min_value)/(max_value - min_value)
-    
-    print(encodedDriver)
-    print(qualiPos)
-    print(encodedTeam)
-    print(encodedRace)
-    print(normalizedYear)
-    print(normalized_qualiPace)
-    print(result)
-    print(rain)
-    print(normalized_airTemp)
-    print(normalized_trackTemp)
+    # print(encodedDriver)
+    # print(qualiPos)
+    # print(encodedTeam)
+    # print(encodedRace)
+    # print(normalizedYear)
+    # print(normalized_qualiPace)
+    # print(result)
+    # print(rain)
+    # print(normalized_airTemp)
+    # print(normalized_trackTemp)
 
-
-# # -------------------------------
-# # 2. Create neural network
-# # -------------------------------
-
-# model = keras.Sequential([
-#     layers.Input(shape=(X_train.shape[1],)),
-
-#     layers.Dense(64, activation='relu'),
-#     layers.Dense(64, activation='relu'),
-
-#     layers.Dense(y_train.shape[1], activation='softmax')
-# ])
+    row = []
+    row = flatten(row, encodedDriver)
+    row.append(qualiPos)
+    row = flatten(row, encodedTeam)
+    row = flatten(row, encodedRace)
+    row.append(normalizedYear)
+    row.append(normalized_qualiPace)
+    row.append(rain)
+    row.append(normalized_airTemp)
+    row.append(normalized_trackTemp)
+    print(row)
+    X_rows.append(row)
+    y_rows.append(result)
 
 
-# # -------------------------------
-# # 3. Compile model
-# # -------------------------------
-
-# model.compile(
-#     optimizer='adam',
-#     loss='categorical_crossentropy',
-#     metrics=['accuracy']
-# )
 
 
-# # -------------------------------
-# # 4. Train model
-# # -------------------------------
+X_train = np.array(X_rows, dtype=np.float32)
+y_train = np.array(y_rows, dtype=np.float32)
 
-# history = model.fit(
-#     X_train,
-#     y_train,
-#     epochs=100,
-#     batch_size=32,
-#     validation_data=(X_test, y_test)
-# )
+# Each result is a score from 0 (last) to 1 (winner), so there is one output
+model = keras.Sequential([
+    layers.Input(shape=(X_train.shape[1],)),
+
+    layers.Dense(64, activation='relu'),
+    layers.Dense(64, activation='relu'),
+
+    layers.Dense(1, activation='sigmoid')
+])
+
+model.compile(
+    optimizer='adam',
+    loss='mse',
+    metrics=['mae']
+)
+
+history = model.fit(
+    X_train,
+    y_train,
+    epochs=100,
+    batch_size=32
+)
+
+
+# -------------------------------
+# 2. Create neural network
+# -------------------------------
+
+model = keras.Sequential([
+    layers.Input(shape=(X_train.shape[1],)),
+
+    layers.Dense(64, activation='relu'),
+    layers.Dense(64, activation='relu'),
+
+    layers.Dense(y_train.shape[1], activation='softmax')
+])
+
+
+# -------------------------------
+# 3. Compile model
+# -------------------------------
+
+model.compile(
+    optimizer='adam',
+    loss='categorical_crossentropy',
+    metrics=['accuracy']
+)
+
+
+# -------------------------------
+# 4. Train model
+# -------------------------------
+
+history = model.fit(
+    X_train,
+    y_train,
+    epochs=100,
+    batch_size=32,
+    validation_data=(X_test, y_test)
+)
 
 
 # # -------------------------------

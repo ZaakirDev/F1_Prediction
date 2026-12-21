@@ -84,10 +84,11 @@ RACES = [
     ["Japanese Grand Prix"],
     ["Australian Grand Prix"],
     ["Spanish Grand Prix"],
-    ["Barcelona-Catalunya Grand Prix"]
+    ["Barcelona Grand Prix"]
 ]
 
 DRIVERS = [
+    ["AIT"],  # Jack Aitken
     ["ALO"],  # Fernando Alonso
     ["ALB"],  # Alexander Albon
     ["ANT"],  # Kimi Antonelli
@@ -108,6 +109,7 @@ DRIVERS = [
     ["HAR"],  # Brendon Hartley
     ["HAM"],  # Lewis Hamilton
     ["HAY"],  # Rio Haryanto
+    ["HIR"],
     ["HUL"],  # Nico Hülkenberg
     ["KUB"],  # Robert Kubica
     ["KVY"],  # Daniil Kvyat
@@ -117,6 +119,7 @@ DRIVERS = [
     ["LIN"],  # Arvid Lindblad
     ["MAG"],  # Kevin Magnussen
     ["MAS"],  # Felipe Massa
+    ["MAZ"],  # Nikita Mazepin
     ["MSC"],  # Mick Schumacher
     ["NAS"],  # Felipe Nasr
     ["NOR"],  # Lando Norris
@@ -146,6 +149,9 @@ encoded_teams = encoder.fit_transform(TEAMS)
 encoded_drivers = encoder.fit_transform(DRIVERS)
 encoded_races = encoder.fit_transform(RACES)
 
+# Other names the same team appears under
+TEAM_ALIASES = {"Alfa Romeo": "Alfa Romeo Racing"}
+
 def encode(val, type):
     global DRIVERS, RACES, TEAMS, encoded_drivers, encoded_races, encoded_teams
 
@@ -162,6 +168,7 @@ def encode(val, type):
                 return encoded_races[index]
             index += 1
     elif type == 'T':
+        val = TEAM_ALIASES.get(val, val)
         index = 0
         while index <= len(TEAMS) - 1:
             if TEAMS[index][0] == val:
